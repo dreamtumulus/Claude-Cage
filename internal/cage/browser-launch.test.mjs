@@ -5,7 +5,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { runInNewContext } from "node:vm";
 import { defaultBrowserExecutable } from "./browser-launch.mjs";
-import { prepareFirefox, Firefox } from "./firefox.mjs";
+import { prepareFirefox, Firefox, PAYMENT_COMPAT_PREFS } from "./firefox.mjs";
 
 test("Firefox startup preserves saved profiles and applies the selected language", async (t) => {
   assert.equal(defaultBrowserExecutable, "/usr/bin/firefox-esr");
@@ -18,6 +18,10 @@ test("Firefox startup preserves saved profiles and applies the selected language
     const expected = [...new Set([language, language.split("-")[0]])].join(",");
     assert.ok(prefs.includes('user_pref("intl.accept_languages", "' + expected + '");'));
     assert.ok(prefs.includes('user_pref("signon.rememberSignons", false);'));
+    for (const [key, value] of Object.entries(PAYMENT_COMPAT_PREFS)) {
+      assert.ok(prefs.includes('user_pref(' + JSON.stringify(key) + ', false);'), key);
+      assert.equal(value, false);
+    }
     assert.equal(
       await readFile(join(profile, "prefs.js"), "utf8"),
       'user_pref("browser.zoom.siteSpecific", false);',

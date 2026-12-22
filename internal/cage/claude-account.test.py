@@ -83,7 +83,9 @@ class AccountPreferences(unittest.TestCase):
                              'user_pref("dom.max_script_run_time", 20);\n')
             opener["prepare_profile"](profile)
             expected = (personal +
-                        'user_pref("browser.sessionstore.resume_from_crash", false);\n')
+                        'user_pref("browser.sessionstore.resume_from_crash", false);\n' +
+                        ''.join(f'user_pref({json.dumps(key)}, {json.dumps(value)});\n'
+                                for key, value in opener["PAYMENT_COMPAT_PREFS"].items()))
             self.assertEqual(startup.read_text(), expected)
             self.assertEqual(saved.read_text(), personal + 'user_pref("dom.max_script_run_time", 20);\n')
             custom = 'user_pref("network.trr.mode", 5);\nuser_pref("signon.rememberSignons", false);\n'
@@ -101,7 +103,36 @@ class AccountPreferences(unittest.TestCase):
                            'user_pref("browser.sessionstore.resume_from_crash", true);\n')
             (profile / "user.js").write_text(preferences)
             opener["prepare_profile"](profile)
-            self.assertEqual((profile / "user.js").read_text(), preferences)
+            expected = preferences + ''.join(
+                f'user_pref({json.dumps(key)}, {json.dumps(value)});\n'
+                for key, value in opener["PAYMENT_COMPAT_PREFS"].items()
+                if f'user_pref({json.dumps(key)},' not in preferences)
+            self.assertEqual((profile / "user.js").read_text(), expected)
+
+    def test_desktop_profile_sets_payment_compat_and_language_chain(self):
+        opener = runpy.run_path(str(source.with_name("desktop-auth-browser.py")))
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {"BROWSER_LANG": "en-US"}):
+            profile = Path(tmp)
+            opener["prepare_profile"](profile)
+            prefs = (profile / "user.js").read_text()
+            self.assertIn('user_pref("intl.locale.requested", "en-US");\n', prefs)
+            self.assertIn('user_pref("intl.accept_languages", "en-US,en");\n', prefs)
+            for key, value in opener["PAYMENT_COMPAT_PREFS"].items():
+                self.assertIn(f'user_pref({json.dumps(key)}, {json.dumps(value)});\n', prefs)
+
+    def test_desktop_profile_keeps_explicit_payment_and_language_preferences(self):
+        opener = runpy.run_path(str(source.with_name("desktop-auth-browser.py")))
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {"BROWSER_LANG": "en-US"}):
+            profile = Path(tmp)
+            explicit = ('user_pref("privacy.trackingprotection.fingerprinting.enabled", true);\n'
+                        'user_pref("intl.accept_languages", "fr-FR,fr");\n')
+            (profile / "user.js").write_text(explicit)
+            opener["prepare_profile"](profile)
+            prefs = (profile / "user.js").read_text()
+            self.assertIn('user_pref("privacy.trackingprotection.fingerprinting.enabled", true);\n', prefs)
+            self.assertIn('user_pref("intl.accept_languages", "fr-FR,fr");\n', prefs)
+            self.assertEqual(prefs.count('privacy.trackingprotection.fingerprinting.enabled'), 1)
+            self.assertIn('user_pref("privacy.trackingprotection.enabled", false);\n', prefs)
 
 
 class ClaudeAccountTests(unittest.TestCase):

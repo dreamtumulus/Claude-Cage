@@ -68,6 +68,45 @@ def firefox_profile():
 
 
 OLD_TOOLBAR = "#TabsToolbar, #nav-bar, #PersonalToolbar { visibility: collapse !important; }"
+
+# Firefox ESR 153 enables fingerprinting/tracking URL protections by default.
+# Stripe.js loads r.stripe.com and m.stripe.network during card checkout; those
+# protections block the device-check iframe, so payment cannot complete.
+PAYMENT_COMPAT_PREFS = {
+    "privacy.trackingprotection.enabled": False,
+    "privacy.trackingprotection.pbmode.enabled": False,
+    "privacy.trackingprotection.fingerprinting.enabled": False,
+    "privacy.trackingprotection.cryptomining.enabled": False,
+    "privacy.trackingprotection.socialtracking.enabled": False,
+    "privacy.trackingprotection.emailtracking.enabled": False,
+    "privacy.trackingprotection.emailtracking.pbmode.enabled": False,
+}
+
+
+def language_preferences(language):
+    """Return the configured browser language with its base-language fallback."""
+    if not language or not re.fullmatch(r"[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8})*", language):
+        return {}
+    base = language.split("-", 1)[0]
+    return {
+        "intl.locale.requested": language,
+        "intl.accept_languages": ",".join(dict.fromkeys([language, base])),
+    }
+
+
+def browser_language():
+    language = os.environ.get("BROWSER_LANG", "").strip()
+    if language:
+        return language
+    try:
+        for line in Path("/etc/workbench/browser.env").read_text().splitlines():
+            if line.startswith("BROWSER_LANG="):
+                return line.split("=", 1)[1].strip()
+    except OSError:
+        pass
+    return ""
+
+
 FIREFOX = "firefox-esr"
 CHROME = "/usr/bin/google-chrome-stable"
 CRASH_RESTORE = "browser.sessionstore.resume_from_crash"
@@ -267,7 +306,8 @@ def prepare_profile(profile):
     lines = [line for line in original.splitlines(keepends=True) if line.strip() not in legacy]
     # Firefox defers interrupted sessions for manual restore instead of
     # opening a recovery tab alongside the homepage. Keep explicit choices.
-    defaults = {CRASH_RESTORE: False}
+    defaults = {CRASH_RESTORE: False, **PAYMENT_COMPAT_PREFS}
+    defaults.update(language_preferences(browser_language()))
     if not saved.exists() and not original:
         defaults.update({"browser.shell.checkDefaultBrowser": False,
                          "browser.aboutwelcome.enabled": False,

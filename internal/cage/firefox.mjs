@@ -12,6 +12,21 @@ export function watchActiveWindow(changed) {
   return watch;
 }
 
+// Firefox ESR enables fingerprinting/tracking URL protections by default.
+// Stripe.js uses r.stripe.com and m.stripe.network (the device-check iframe)
+// during card checkout; the URL classifier blocks them with
+// NS_ERROR_FINGERPRINTING_URI / NS_ERROR_ABORT, so checkout cannot complete.
+// Keep those network-blocking protections off for account browser profiles.
+export const PAYMENT_COMPAT_PREFS = Object.freeze({
+  "privacy.trackingprotection.enabled": false,
+  "privacy.trackingprotection.pbmode.enabled": false,
+  "privacy.trackingprotection.fingerprinting.enabled": false,
+  "privacy.trackingprotection.cryptomining.enabled": false,
+  "privacy.trackingprotection.socialtracking.enabled": false,
+  "privacy.trackingprotection.emailtracking.enabled": false,
+  "privacy.trackingprotection.emailtracking.pbmode.enabled": false,
+});
+
 const allocated = new Set();
 function allocate() {
   // This small range is restricted to the browser UID by browser-session.
@@ -26,6 +41,7 @@ function allocate() {
 export async function prepareFirefox(profile, language, proxyPort, downloadPath) {
   await mkdir(profile, { recursive: true, mode: 0o700 });
   const prefs = {
+    ...PAYMENT_COMPAT_PREFS,
     "intl.accept_languages": [...new Set([language, language.split("-")[0]])].join(","),
     "intl.locale.requested": language,
     "browser.shell.checkDefaultBrowser": false,
